@@ -1,4 +1,4 @@
-import { JsonRpcCallError, PLUGIN_RPC_ERROR_CODES } from "@paperclipai/plugin-sdk";
+import { PLUGIN_RPC_ERROR_CODES } from "@paperclipai/plugin-sdk";
 import type { PluginContext, PluginEvent, Agent, Issue, Project } from "@paperclipai/plugin-sdk";
 import { sendMessage, escapeMarkdownV2, sendChatAction } from "./telegram-api.js";
 import { METRIC_NAMES } from "./constants.js";
@@ -405,7 +405,10 @@ async function connectCompanies(ctx: PluginContext, companyIds?: readonly string
     } catch (err) {
       // Revoked scopes are unavailable, but a timeout or host failure must
       // remain an error instead of masquerading as a missing company.
-      if (err instanceof JsonRpcCallError && err.code === PLUGIN_RPC_ERROR_CODES.INVOCATION_SCOPE_DENIED) return null;
+      // Different SDK module instances may have distinct error constructors.
+      // Only the exact structured denial code is treated as an unavailable company.
+      if (err !== null && typeof err === "object" && "code" in err
+        && err.code === PLUGIN_RPC_ERROR_CODES.INVOCATION_SCOPE_DENIED) return null;
       throw err;
     }
   }));
