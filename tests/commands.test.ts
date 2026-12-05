@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { handleCommand, BOT_COMMANDS, HELP_GROUPS, handleConnectTopic, getTopicForProject, resolveNotificationThreadId } from "../src/commands.js";
+import { PLUGIN_RPC_ERROR_CODES } from "@paperclipai/plugin-sdk";
 import type { PluginContext } from "@paperclipai/plugin-sdk";
 
 let sentMessages: Array<{ chatId: string; text: string; options?: Record<string, unknown> }> = [];
@@ -198,6 +199,25 @@ describe("handleCommand", () => {
     expect(stateStore["chat_123"]).toEqual(
       expect.objectContaining({ companyId: "co-1", companyName: "MyCompany" }),
     );
+  });
+
+  it("/connect ignores a structured denial from a different SDK instance", async () => {
+    const ctx = mockCtx();
+    vi.mocked(ctx.companies.get).mockImplementation(async (id) => {
+      if (id === "revoked") throw Object.assign(new Error("Scope denied"), { code: PLUGIN_RPC_ERROR_CODES.INVOCATION_SCOPE_DENIED });
+      return { id: "co-1", name: "MyCompany" } as Awaited<ReturnType<typeof ctx.companies.get>>;
+    });
+    await handleCommand(ctx, "token", "123", "connect", "", undefined, undefined, undefined, undefined, undefined, undefined, ["revoked", "co-1"]);
+    expect(sentMessages[0].text).toContain("Available: MyCompany");
+    expect(stateStore["chat_123"]).toBeUndefined();
+  });
+
+  it("/connect still reports other structured host errors", async () => {
+    const ctx = mockCtx();
+    vi.mocked(ctx.companies.get).mockRejectedValue(Object.assign(new Error("Timeout"), { code: PLUGIN_RPC_ERROR_CODES.TIMEOUT }));
+    await handleCommand(ctx, "token", "123", "connect", "", undefined, undefined, undefined, undefined, undefined, undefined, ["co-1"]);
+    expect(sentMessages[0].text).toContain("Could not load available companies");
+    expect(stateStore["chat_123"]).toBeUndefined();
   });
 
   it("/connect without args shows usage", async () => {
