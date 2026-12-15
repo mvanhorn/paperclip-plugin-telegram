@@ -58,6 +58,7 @@ import { isTranscriptionEnabled, transcribeAudio, validateTranscriptionConfig } 
 import { isTelegramUpdateAllowed, validateTelegramAllowlists } from "./allowlist.js";
 import { normalizeSecretRef, validateSecretRefFields } from "./secret-ref-validation.js";
 import { shouldNotifyApproval } from "./approval-routing.js";
+import { handleInteractionCallback, pollInteractions, takeInteractionText } from "./interactions.js";
 import { isWorking } from "./agent-status.js";
 import { buildPaperclipAuthHeaders, fetchPaperclipApi } from "./paperclip-api.js";
 import { str } from "./coerce.js";
@@ -1080,6 +1081,35 @@ export const plugin = definePlugin({
       return { ok: true };
     });
 
+    // --- Question and confirmation cards (not approvals) ---
+
+    const runInteractionCheck = async () => {
+      const rt = ensureRuntime();
+      if (!rt) return;
+      const chatId = await resolveChat(ctx, rt.companyId, rt.config.approvalsChatId || rt.config.defaultChatId);
+      if (!chatId) return;
+      const boardToken = await resolveBoardApiToken(ctx, rt.config, rt.companyId);
+      await pollInteractions(ctx, rt.token, chatId, rt.companyId, rt.baseUrl, boardToken);
+    };
+
+    ctx.jobs.register("check-interactions", async () => {
+      try {
+        await runInteractionCheck();
+      } catch (err) {
+        ctx.logger.warn("Interaction check failed", { error: String(err) });
+      }
+    });
+
+    ctx.events.on("activity.logged", async (event: PluginEvent) => {
+      const payload = event.payload as Record<string, unknown>;
+      if (str(payload.action) !== "issue.thread_interaction_created") return;
+      try {
+        await runInteractionCheck();
+      } catch (err) {
+        ctx.logger.warn("Interaction check failed", { error: String(err) });
+      }
+    });
+
     // --- Daily digest job ---
 
     ctx.jobs.register("telegram-daily-digest", async () => {
@@ -1586,6 +1616,15 @@ export async function handleUpdate(
 
   const text = msg.text;
 
+  // A plain message after "Type my answer" (or a reject prompt) belongs to that card, not to the chat agent.
+  if (msg.chat.type === "private" && !text.startsWith("/")) {
+    const waitCompanyId = await chatCompanyId();
+    if (waitCompanyId) {
+      const waitToken = boardApiToken ?? (await resolveBoardApiToken(ctx, config, waitCompanyId));
+      if (await takeInteractionText(ctx, token, chatId, text, baseUrl, waitToken)) return;
+    }
+  }
+
   // Route thread messages to agent sessions
   if (threadId && config.enableAcp === true) {
     const isCommand = text.startsWith("/");
@@ -1714,6 +1753,12 @@ async function handleCallbackQuery(
   // adjacent so the two approval flows are read together.
   if (isWorkflowApprovalCallback(data)) {
     await resolveWorkflowApprovalCallback(ctx, token, data, query.id, actor, messageId);
+    return;
+  }
+
+  // Cards for questions and confirmations (see interactions.ts)
+  if (data.startsWith("ix:")) {
+    await handleInteractionCallback(ctx, token, query.id, data, baseUrl, boardApiToken);
     return;
   }
 
