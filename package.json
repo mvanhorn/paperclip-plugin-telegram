@@ -1,6 +1,6 @@
 {
   "name": "paperclip-plugin-telegram",
-  "version": "0.8.1-chat.5",
+  "version": "0.8.1-chat.6",
   "type": "module",
   "main": "./dist/index.js",
   "paperclipPlugin": {

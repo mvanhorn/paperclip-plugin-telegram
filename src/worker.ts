@@ -58,7 +58,7 @@ import { isTranscriptionEnabled, transcribeAudio, validateTranscriptionConfig } 
 import { isTelegramUpdateAllowed, validateTelegramAllowlists } from "./allowlist.js";
 import { normalizeSecretRef, validateSecretRefFields } from "./secret-ref-validation.js";
 import { shouldNotifyApproval } from "./approval-routing.js";
-import { handleInteractionCallback, pollInteractions, takeInteractionText } from "./interactions.js";
+import { cardCompanyId, handleInteractionCallback, pollInteractions, takeInteractionText } from "./interactions.js";
 import { isWorking } from "./agent-status.js";
 import { buildPaperclipAuthHeaders, fetchPaperclipApi } from "./paperclip-api.js";
 import { str } from "./coerce.js";
@@ -1563,7 +1563,9 @@ export async function handleUpdate(
   }
 
   if (update.callback_query) {
-    const companyId = await resolveCallbackCompanyId(ctx, update.callback_query);
+    const companyId = (update.callback_query.data?.startsWith("ix:")
+      ? await cardCompanyId(ctx, update.callback_query.data)
+      : null) ?? await resolveCallbackCompanyId(ctx, update.callback_query);
     const boardApiToken = await resolveBoardApiToken(ctx, config, companyId);
     if (config.enableCustomCommands !== true && isWorkflowApprovalCallback(update.callback_query.data ?? "")) {
       await answerCallbackQuery(ctx, token, update.callback_query.id, "Custom workflows are disabled.");
