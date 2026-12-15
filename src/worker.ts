@@ -666,6 +666,28 @@ async function bootstrapRuntime(
   return runtime;
 }
 
+let lastInteractionCheck = 0;
+let interactionCheckRunning = false;
+
+/**
+ * Send new question and confirmation cards to Telegram (see interactions.ts). Called from the polling loop, because a
+ * host that keeps an old manifest does not schedule the job and may not deliver activity events.
+ */
+async function checkInteractions(ctx: PluginContext): Promise<void> {
+  const rt = ensureRuntime();
+  if (!rt || interactionCheckRunning) return;
+  interactionCheckRunning = true;
+  try {
+    const chatId = await resolveChat(ctx, rt.companyId, rt.config.approvalsChatId || rt.config.defaultChatId);
+    if (!chatId) return;
+    const boardToken = await resolveBoardApiToken(ctx, rt.config, rt.companyId);
+    await pollInteractions(ctx, rt.token, chatId, rt.companyId, rt.baseUrl, boardToken);
+  } finally {
+    interactionCheckRunning = false;
+  }
+}
+
+
 /**
  * Long-polls Telegram for inbound updates. Started once, the first time a
  * configuration delivery resolves a usable bot token, and runs for the life
@@ -688,6 +710,10 @@ async function pollUpdates(ctx: PluginContext): Promise<void> {
     }
     try {
       ctx.logger.debug("Telegram poll tick", { lastUpdateId });
+      if (Date.now() - lastInteractionCheck >= 30_000) {
+        lastInteractionCheck = Date.now();
+        void checkInteractions(ctx).catch((err) => ctx.logger.warn("Interaction check failed", { error: String(err) }));
+      }
       const res = await ctx.http.fetch(
         `${TELEGRAM_API}/bot${rt.token}/getUpdates?offset=${lastUpdateId + 1}&timeout=10&allowed_updates=["message","callback_query"]`,
         { method: "GET" },
@@ -1083,14 +1109,7 @@ export const plugin = definePlugin({
 
     // --- Question and confirmation cards (not approvals) ---
 
-    const runInteractionCheck = async () => {
-      const rt = ensureRuntime();
-      if (!rt) return;
-      const chatId = await resolveChat(ctx, rt.companyId, rt.config.approvalsChatId || rt.config.defaultChatId);
-      if (!chatId) return;
-      const boardToken = await resolveBoardApiToken(ctx, rt.config, rt.companyId);
-      await pollInteractions(ctx, rt.token, chatId, rt.companyId, rt.baseUrl, boardToken);
-    };
+    const runInteractionCheck = () => checkInteractions(ctx);
 
     ctx.jobs.register("check-interactions", async () => {
       try {
