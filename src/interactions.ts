@@ -155,6 +155,13 @@ async function loadCard(ctx: PluginContext, sid: string): Promise<CardState | nu
   return ((await ctx.state.get(stateKey(`ix_${sid}`))) as CardState | null) ?? null;
 }
 
+/** The company a card belongs to, read from the card the button was pressed on ("ix:<action>:<sid>[:<n>]"). */
+export async function cardCompanyId(ctx: PluginContext, data: string): Promise<string | null> {
+  const sid = data.split(":")[2];
+  const state = sid ? await loadCard(ctx, sid) : null;
+  return state?.companyId ?? null;
+}
+
 async function saveCard(ctx: PluginContext, state: CardState): Promise<void> {
   await ctx.state.set(stateKey(`ix_${state.sid}`), state);
 }
@@ -218,7 +225,7 @@ async function submit(
   try {
     await postJson(ctx, `${baseUrl}/api/issues/${state.issueId}/interactions/${state.interactionId}/${action}`, boardToken, body);
   } catch (err) {
-    ctx.logger.error("Interaction answer failed", { interactionId: state.interactionId, error: String(err) });
+    ctx.logger.error(`Interaction answer failed: ${String(err).slice(0, 200)}`, { interactionId: state.interactionId });
     return `Failed: ${String(err).slice(0, 160)}`;
   }
   state.closed = true;
