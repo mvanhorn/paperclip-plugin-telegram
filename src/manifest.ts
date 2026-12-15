@@ -81,6 +81,12 @@ const manifest: PaperclipPluginManifestV1 = {
   },
   jobs: [
     {
+      jobKey: "check-interactions",
+      displayName: "Telegram question cards",
+      description: "Send new question and confirmation cards to Telegram, so they do not wait in the web UI.",
+      schedule: "* * * * *",
+    },
+    {
       jobKey: "telegram-daily-digest",
       displayName: "Telegram Digest",
       description: "Send a summary of agent activity to Telegram (daily or bidaily).",
