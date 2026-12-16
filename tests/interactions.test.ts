@@ -35,6 +35,7 @@ function makeCtx(initial: Record<string, unknown> = {}) {
     state: {
       get: vi.fn(async (k: { stateKey: string }) => store.get(k.stateKey) ?? null),
       set: vi.fn(async (k: { stateKey: string }, v: unknown) => { store.set(k.stateKey, v); }),
+      delete: vi.fn(async (k: { stateKey: string }) => { store.delete(k.stateKey); }),
     },
     http: {
       fetch: vi.fn(async (url: string, init?: { body?: string }) => {
@@ -147,7 +148,7 @@ describe("typed answers", () => {
     const consumed = await takeInteractionText(env.ctx, "tok", "42", " 123456 ", "http://hub", "board");
     expect(consumed).toBe(true);
     expect(JSON.parse(api(env.calls)[0]!.body)).toEqual({ answers: [{ questionId: "otp", optionIds: [], otherText: "123456" }] });
-    expect(env.store.get("ix_wait_42")).toBeNull();
+    expect(env.store.has("ix_wait_42")).toBe(false);
   });
 
   it("leaves ordinary messages alone when nothing is waiting or the wait ran out", async () => {

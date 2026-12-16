@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PluginContext } from "@paperclipai/plugin-sdk";
 import {
   getPersistedTelegramUpdateOffset,
@@ -6,7 +6,10 @@ import {
   persistTelegramUpdateOffset,
   processTelegramUpdateBatch,
   TELEGRAM_LAST_UPDATE_ID_STATE_KEY,
+  resetUpdateFailures,
 } from "../src/polling-offset.js";
+
+beforeEach(() => resetUpdateFailures());
 
 function mockCtx(saved: unknown = null): PluginContext {
   return {
@@ -77,7 +80,7 @@ describe("handleTelegramUpdateThenPersistOffset", () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it("does not advance or persist the offset when handling fails", async () => {
+  it("does not advance or persist the offset on the first failures", async () => {
     const persistOffset = vi.fn(async () => undefined);
     const logger = { error: vi.fn() };
 
@@ -89,14 +92,32 @@ describe("handleTelegramUpdateThenPersistOffset", () => {
       }),
       persistOffset,
       logger,
+      retryDelayMs: 0,
     });
 
     expect(nextOffset).toBe(41);
     expect(persistOffset).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith("Telegram update handling failed", {
+    expect(logger.error).toHaveBeenCalledWith("Telegram update handling failed: Error: boom", {
       updateId: 42,
-      error: "Error: boom",
+      attempt: 1,
     });
+  });
+
+  it("skips an update that keeps failing, so later updates are handled", async () => {
+    const persistOffset = vi.fn(async () => undefined);
+    const logger = { error: vi.fn() };
+    const handleUpdate = vi.fn(async () => {
+      throw new Error("always");
+    });
+    const run = (lastUpdateId: number) => handleTelegramUpdateThenPersistOffset({
+      updateId: 77, lastUpdateId, handleUpdate, persistOffset, logger, retryDelayMs: 0,
+    });
+
+    expect(await run(76)).toBe(76);
+    expect(await run(76)).toBe(76);
+    expect(await run(76)).toBe(77);
+    expect(persistOffset).toHaveBeenCalledWith(77);
+    expect(logger.error).toHaveBeenCalledWith("Telegram update 77 skipped after 3 failed attempts", { updateId: 77 });
   });
 });
 
@@ -117,14 +138,15 @@ describe("processTelegramUpdateBatch", () => {
       }),
       persistOffset,
       logger,
+      retryDelayMs: 0,
     });
 
     expect(nextOffset).toBe(41);
     expect(handledUpdateIds).toEqual([42]);
     expect(persistOffset).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith("Telegram update handling failed", {
+    expect(logger.error).toHaveBeenCalledWith("Telegram update handling failed: Error: boom", {
       updateId: 42,
-      error: "Error: boom",
+      attempt: 1,
     });
   });
 

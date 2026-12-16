@@ -334,7 +334,7 @@ export async function takeInteractionText(
 ): Promise<boolean> {
   const wait = (await ctx.state.get(stateKey(`ix_wait_${chatId}`))) as { sid: string; mode: "reason" | "answer"; until: number } | null;
   if (!wait) return false;
-  await ctx.state.set(stateKey(`ix_wait_${chatId}`), null);
+  await ctx.state.delete(stateKey(`ix_wait_${chatId}`));
   if (wait.until < Date.now()) return false;
   const state = await loadCard(ctx, wait.sid);
   if (!state || state.closed) return false;
