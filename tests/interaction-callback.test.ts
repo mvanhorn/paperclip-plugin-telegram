@@ -35,6 +35,7 @@ function mockCtx(): PluginContext {
     state: {
       get: vi.fn(async (key: { stateKey: string }) => stateStore[key.stateKey] ?? null),
       set: vi.fn(async (key: { stateKey: string }, value: unknown) => { stateStore[key.stateKey] = value; }),
+      delete: vi.fn(async (key: { stateKey: string }) => { delete stateStore[key.stateKey]; }),
     },
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     config: { get: vi.fn().mockResolvedValue({}) },
