@@ -260,8 +260,17 @@ describe("closing comment of a finished task", () => {
     expect(await run({ toStatus: "done" }, [[], [old], [old, final]])).toEqual({ body: "the full report", calls: 3 });
   });
 
-  it("does not wait when the status was set through the API", async () => {
-    expect(await run({ status: "done" }, [[old]])).toEqual({ body: "earlier note", calls: 1 });
+  it("also waits for the comment an agent saves just after it set the status through the API", async () => {
+    expect(await run({ status: "done" }, [[], [final]])).toEqual({ body: "the full report", calls: 2 });
+    expect(await run({ status: "done" }, [[old], [old, final]])).toEqual({ body: "the full report", calls: 2 });
+  });
+
+  it("sends an older comment when the API close brings no new one, after fewer attempts", async () => {
+    expect(await run({ status: "done" }, [[old]])).toEqual({ body: "earlier note", calls: 4 });
+  });
+
+  it("does not wait when the comment is already there", async () => {
+    expect(await run({ status: "done" }, [[old, final]])).toEqual({ body: "the full report", calls: 1 });
   });
 
   it("gives up after the last attempt and sends what there is", async () => {

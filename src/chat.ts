@@ -64,6 +64,10 @@ export async function closingComment(
   const payload = event.payload as Record<string, unknown>;
   const closedByPaperclip = payload.status === undefined && payload.toStatus !== undefined;
   const closedAt = Date.parse(String(event.occurredAt ?? "")) || Date.now();
+  // An agent that closes a task through the API saves its closing comment a moment after the status
+  // (about 200 ms in practice), so the comment is often not there yet either. Wait for it, but not as long
+  // as after Paperclip's own close, where the comment follows the run.
+  const limit = closedByPaperclip ? attempts : Math.min(attempts, 4);
   for (let attempt = 1; ; attempt += 1) {
     const comments = await ctx.issues.listComments(event.entityId!, event.companyId);
     const latest = comments.length > 0
@@ -71,7 +75,7 @@ export async function closingComment(
       : undefined;
     const written = latest !== undefined && new Date(latest.createdAt).getTime() >= closedAt - slackMs;
     // After the last attempt an older comment is still better than none.
-    if (!closedByPaperclip || written || attempt >= attempts) return latest?.body;
+    if (written || attempt >= limit) return latest?.body;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
 }
