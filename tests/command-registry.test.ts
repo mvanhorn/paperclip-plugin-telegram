@@ -416,3 +416,53 @@ describe("Command import validation", () => {
     expect(stored[0].description).toBe("New deploy");
   });
 });
+
+describe("Unlinked chat guards - never fall back to chatId as companyId", () => {
+  it.each([
+    "list",
+    `import ${JSON.stringify({ name: "deploy", description: "Deploy", steps: [{ id: "s1", type: "send_message", text: "hi" }] })}`,
+    "delete deploy",
+    "run deploy",
+  ])("rejects /commands %s without reading or writing state when companyId is absent", async (argsStr) => {
+    stateStore["commands_123"] = [{
+      name: "deploy",
+      description: "Leaked chat-scoped command",
+      steps: [{ id: "s1", type: "send_message", text: "should never run" }],
+      createdBy: "test",
+      createdAt: "2026-01-01",
+    }];
+    const ctx = mockCtx();
+
+    await handleCommandsCommand(ctx, "token", "123", argsStr, undefined, undefined);
+
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0].text).toContain("not linked to a Paperclip company");
+    expect(ctx.state.get).not.toHaveBeenCalled();
+    expect(ctx.state.set).not.toHaveBeenCalled();
+  });
+
+  it("still shows /commands help when companyId is absent", async () => {
+    const ctx = mockCtx();
+    await handleCommandsCommand(ctx, "token", "123", "", undefined, undefined);
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0].text).toContain("Custom Commands");
+    expect(ctx.state.get).not.toHaveBeenCalled();
+  });
+
+  it("returns false from tryCustomCommand without touching chatId state when companyId is absent", async () => {
+    stateStore["commands_123"] = [{
+      name: "deploy",
+      description: "Leaked chat-scoped command",
+      steps: [{ id: "s1", type: "send_message", text: "should never run" }],
+      createdBy: "test",
+      createdAt: "2026-01-01",
+    }];
+    const ctx = mockCtx();
+
+    const handled = await tryCustomCommand(ctx, "token", "123", "deploy", "", undefined, undefined);
+
+    expect(handled).toBe(false);
+    expect(ctx.state.get).not.toHaveBeenCalled();
+    expect(sentMessages).toHaveLength(0);
+  });
+});
