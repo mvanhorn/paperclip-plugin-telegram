@@ -138,7 +138,19 @@ export async function handleCommandsCommand(
   const parts = args.trim().split(/\s+/);
   const subcommand = parts[0]?.toLowerCase() ?? "";
 
-  if (!companyId && ["list", "import", "delete", "run"].includes(subcommand)) {
+  if (!["list", "import", "delete", "run"].includes(subcommand)) {
+    await sendMessage(ctx, token, chatId, [
+      escapeMarkdownV2("\ud83d\udee0\ufe0f") + " *Custom Commands*",
+      "",
+      `/commands list \\- ${escapeMarkdownV2("Show all custom commands")}`,
+      `/commands import <json> \\- ${escapeMarkdownV2("Import a workflow command")}`,
+      `/commands delete <name> \\- ${escapeMarkdownV2("Remove a custom command")}`,
+      `/commands run <name> [args] \\- ${escapeMarkdownV2("Execute a custom command")}`,
+    ].join("\n"), { parseMode: "MarkdownV2", messageThreadId });
+    return;
+  }
+
+  if (!companyId) {
     await sendMessage(ctx, token, chatId, "This chat is not linked to a Paperclip company. Use /connect first.", { messageThreadId });
     return;
   }
@@ -156,15 +168,6 @@ export async function handleCommandsCommand(
     case "run":
       await runCommand(ctx, token, chatId, parts[1] ?? "", parts.slice(2), messageThreadId, companyId);
       break;
-    default:
-      await sendMessage(ctx, token, chatId, [
-        escapeMarkdownV2("\ud83d\udee0\ufe0f") + " *Custom Commands*",
-        "",
-        `/commands list \\- ${escapeMarkdownV2("Show all custom commands")}`,
-        `/commands import <json> \\- ${escapeMarkdownV2("Import a workflow command")}`,
-        `/commands delete <name> \\- ${escapeMarkdownV2("Remove a custom command")}`,
-        `/commands run <name> [args] \\- ${escapeMarkdownV2("Execute a custom command")}`,
-      ].join("\n"), { parseMode: "MarkdownV2", messageThreadId });
   }
 }
 
@@ -198,11 +201,10 @@ async function listCommands(
   ctx: PluginContext,
   token: string,
   chatId: string,
-  messageThreadId?: number,
-  companyId?: string,
+  messageThreadId: number | undefined,
+  companyId: string,
 ): Promise<void> {
-  const resolvedCompanyId = companyId ?? chatId;
-  const commands = await getCommandRegistry(ctx, resolvedCompanyId);
+  const commands = await getCommandRegistry(ctx, companyId);
 
   if (commands.length === 0) {
     await sendMessage(ctx, token, chatId, "No custom commands registered. Use /commands import to add one.", { messageThreadId });
@@ -230,8 +232,8 @@ async function importCommand(
   token: string,
   chatId: string,
   jsonStr: string,
-  messageThreadId?: number,
-  companyId?: string,
+  messageThreadId: number | undefined,
+  companyId: string,
 ): Promise<void> {
   if (!jsonStr.trim()) {
     await sendMessage(ctx, token, chatId, "Usage: /commands import <json-definition>", { messageThreadId });
@@ -258,8 +260,7 @@ async function importCommand(
     return;
   }
 
-  const resolvedCompanyId = companyId ?? chatId;
-  const commands = await getCommandRegistry(ctx, resolvedCompanyId);
+  const commands = await getCommandRegistry(ctx, companyId);
 
   // Replace existing or add new
   const existingIdx = commands.findIndex((c) => c.name === definition.name);
@@ -277,7 +278,7 @@ async function importCommand(
     commands.push(newCmd);
   }
 
-  await saveCommandRegistry(ctx, resolvedCompanyId, commands);
+  await saveCommandRegistry(ctx, companyId, commands);
 
   await sendMessage(
     ctx,
@@ -293,16 +294,15 @@ async function deleteCommand(
   token: string,
   chatId: string,
   name: string,
-  messageThreadId?: number,
-  companyId?: string,
+  messageThreadId: number | undefined,
+  companyId: string,
 ): Promise<void> {
   if (!name.trim()) {
     await sendMessage(ctx, token, chatId, "Usage: /commands delete <name>", { messageThreadId });
     return;
   }
 
-  const resolvedCompanyId = companyId ?? chatId;
-  const commands = await getCommandRegistry(ctx, resolvedCompanyId);
+  const commands = await getCommandRegistry(ctx, companyId);
   const filtered = commands.filter((c) => c.name !== name);
 
   if (filtered.length === commands.length) {
@@ -310,7 +310,7 @@ async function deleteCommand(
     return;
   }
 
-  await saveCommandRegistry(ctx, resolvedCompanyId, filtered);
+  await saveCommandRegistry(ctx, companyId, filtered);
 
   await sendMessage(
     ctx,
@@ -327,11 +327,10 @@ async function runCommand(
   chatId: string,
   name: string,
   args: string[],
-  messageThreadId?: number,
-  companyId?: string,
+  messageThreadId: number | undefined,
+  companyId: string,
 ): Promise<void> {
-  const resolvedCompanyId = companyId ?? chatId;
-  const commands = await getCommandRegistry(ctx, resolvedCompanyId);
+  const commands = await getCommandRegistry(ctx, companyId);
   const cmd = commands.find((c) => c.name === name);
 
   if (!cmd) {
@@ -339,7 +338,7 @@ async function runCommand(
     return;
   }
 
-  await executeWorkflow(ctx, token, chatId, cmd, args, messageThreadId, resolvedCompanyId);
+  await executeWorkflow(ctx, token, chatId, cmd, args, messageThreadId, companyId);
 }
 
 // --- Workflow executor ---
