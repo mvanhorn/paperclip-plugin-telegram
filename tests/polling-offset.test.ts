@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { PluginContext } from "@paperclipai/plugin-sdk";
 import {
   getPersistedTelegramUpdateOffset,
+  loadTelegramUpdateOffsetWithRetry,
   handleTelegramUpdateThenPersistOffset,
   persistTelegramUpdateOffset,
   processTelegramUpdateBatch,
@@ -145,4 +146,53 @@ describe("processTelegramUpdateBatch", () => {
     expect(persistOffset).toHaveBeenNthCalledWith(2, 43);
     expect(logger.error).not.toHaveBeenCalled();
   });
+});
+
+describe("loadTelegramUpdateOffsetWithRetry", () => {
+  it("loads a valid zero offset without waiting", async () => {
+    const loadOffset = vi.fn(async () => 0);
+    const wait = vi.fn(async () => undefined);
+    const logger = { error: vi.fn() };
+    expect(await loadTelegramUpdateOffsetWithRetry({ loadOffset, isActive: () => true, wait, logger })).toBe(0);
+    expect(wait).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed read without defaulting to zero", async () => {
+    const loadOffset = vi.fn().mockRejectedValueOnce(new Error("scope unavailable")).mockResolvedValueOnce(42);
+    const wait = vi.fn(async () => undefined);
+    const logger = { error: vi.fn() };
+    expect(await loadTelegramUpdateOffsetWithRetry({ loadOffset, isActive: () => true, wait, logger })).toBe(42);
+    expect(loadOffset).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith("Failed to load Telegram polling offset; retrying", { error: "Error: scope unavailable" });
+  });
+
+  it("stops retrying when polling stops during the wait", async () => {
+    let active = true;
+    const loadOffset = vi.fn().mockRejectedValue(new Error("unavailable"));
+    const wait = vi.fn(async () => { active = false; });
+    const logger = { error: vi.fn() };
+    expect(await loadTelegramUpdateOffsetWithRetry({ loadOffset, isActive: () => active, wait, logger })).toBeNull();
+    expect(loadOffset).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not return a loaded offset after shutdown", async () => {
+    let active = true;
+    const loadOffset = vi.fn(async () => { active = false; return 42; });
+    const wait = vi.fn(async () => undefined);
+    const logger = { error: vi.fn() };
+    expect(await loadTelegramUpdateOffsetWithRetry({ loadOffset, isActive: () => active, wait, logger })).toBeNull();
+    expect(wait).not.toHaveBeenCalled();
+  });
+  it("does not retry or log if shutdown occurs during a failed read", async () => {
+    let active = true;
+    const loadOffset = vi.fn(async () => { active = false; throw new Error("unavailable"); });
+    const wait = vi.fn(async () => undefined);
+    const logger = { error: vi.fn() };
+    expect(await loadTelegramUpdateOffsetWithRetry({ loadOffset, isActive: () => active, wait, logger })).toBeNull();
+    expect(wait).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
 });
