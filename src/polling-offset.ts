@@ -37,6 +37,26 @@ export async function persistTelegramUpdateOffset(
 
 type PollingLogger = Pick<PluginContext["logger"], "error">;
 
+export async function loadTelegramUpdateOffsetWithRetry(options: {
+  loadOffset: () => Promise<number>;
+  isActive: () => boolean;
+  wait: () => Promise<void>;
+  logger: PollingLogger;
+}): Promise<number | null> {
+  while (options.isActive()) {
+    try {
+      const offset = await options.loadOffset();
+      return options.isActive() ? offset : null;
+    } catch (err) {
+      if (!options.isActive()) break;
+      // Do not start from zero on a failed read: that could replay commands.
+      options.logger.error("Failed to load Telegram polling offset; retrying", { error: String(err) });
+      await options.wait();
+    }
+  }
+  return null;
+}
+
 export async function handleTelegramUpdateThenPersistOffset(options: {
   updateId: number;
   lastUpdateId: number;

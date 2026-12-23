@@ -39,6 +39,7 @@ import {
 import { handleMediaMessage } from "./media-pipeline.js";
 import {
   getPersistedTelegramUpdateOffset,
+  loadTelegramUpdateOffsetWithRetry,
   persistTelegramUpdateOffset,
   processTelegramUpdateBatch,
 } from "./polling-offset.js";
@@ -661,7 +662,17 @@ async function bootstrapRuntime(
  */
 async function pollUpdates(ctx: PluginContext): Promise<void> {
   ctx.logger.info("Telegram polling loop starting");
-  let lastUpdateId = await getPersistedTelegramUpdateOffset(ctx);
+  const initialUpdateId = await loadTelegramUpdateOffsetWithRetry({
+    loadOffset: () => getPersistedTelegramUpdateOffset(ctx),
+    isActive: () => pollingActive,
+    wait: () => new Promise((resolve) => setTimeout(resolve, 5000)),
+    logger: ctx.logger,
+  });
+  if (initialUpdateId === null) {
+    ctx.logger.warn("Telegram polling loop exited", { pollingActive });
+    return;
+  }
+  let lastUpdateId = initialUpdateId;
   while (pollingActive) {
     const rt = runtime;
     if (!rt || !(rt.config.enableCommands || rt.config.enableInbound)) {
